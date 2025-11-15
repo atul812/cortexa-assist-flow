@@ -46,32 +46,26 @@ export const ChatInterface = () => {
     };
 
     try {
-      const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
+      // Use Ollama 1B model locally
+      const CHAT_URL = "http://localhost:11434/api/chat";
       const resp = await fetch(CHAT_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
         },
-        body: JSON.stringify({ messages: [...messages, userMessage] }),
+        body: JSON.stringify({ 
+          model: "llama3.2:1b",
+          messages: [...messages, userMessage],
+          stream: true,
+        }),
       });
 
       if (!resp.ok) {
-        if (resp.status === 429) {
-          toast({
-            title: "Rate limit exceeded",
-            description: "Please try again in a moment.",
-            variant: "destructive",
-          });
-        } else if (resp.status === 402) {
-          toast({
-            title: "Service unavailable",
-            description: "Please try again later.",
-            variant: "destructive",
-          });
-        } else {
-          throw new Error("Failed to get response");
-        }
+        toast({
+          title: "Connection error",
+          description: "Make sure Ollama is running on localhost:11434",
+          variant: "destructive",
+        });
         setIsLoading(false);
         return;
       }
@@ -93,23 +87,21 @@ export const ChatInterface = () => {
           let line = textBuffer.slice(0, newlineIndex);
           textBuffer = textBuffer.slice(newlineIndex + 1);
 
-          if (line.endsWith("\r")) line = line.slice(0, -1);
-          if (line.startsWith(":") || line.trim() === "") continue;
-          if (!line.startsWith("data: ")) continue;
-
-          const jsonStr = line.slice(6).trim();
-          if (jsonStr === "[DONE]") {
-            streamDone = true;
-            break;
-          }
+          if (line.trim() === "") continue;
 
           try {
-            const parsed = JSON.parse(jsonStr);
-            const content = parsed.choices?.[0]?.delta?.content as string | undefined;
-            if (content) updateAssistant(content);
+            const parsed = JSON.parse(line);
+            // Ollama streaming format: { "message": { "content": "..." }, "done": false }
+            if (parsed.message?.content) {
+              updateAssistant(parsed.message.content);
+            }
+            if (parsed.done === true) {
+              streamDone = true;
+              break;
+            }
           } catch {
-            textBuffer = line + "\n" + textBuffer;
-            break;
+            // Skip non-JSON lines
+            continue;
           }
         }
       }
